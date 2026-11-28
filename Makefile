@@ -1,6 +1,12 @@
+.PHONY: install test build up down
 install:
-	echo 'Installing...'
-test:
-	echo 'Testing...'
+	cd frontend && npm ci
+	python -m pip install -r backend/requirements.txt
 build:
-	echo 'Building...'
+	cd frontend && npm run build
+test:
+	python -m pytest backend/tests -q
+up:
+	docker compose up -d --build
+down:
+	docker compose down
