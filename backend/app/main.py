@@ -1,59 +1,81 @@
-from fastapi import FastAPI
-from pydantic import BaseModel
-from typing import List, Optional
-from datetime import datetime
+import os
+from datetime import datetime, timezone, timedelta
+from typing import Literal
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from sqlalchemy import create_engine, text
+from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST
 
-app = FastAPI(title="DevOps Incident Tracker API")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-class Incident(BaseModel):
+app = FastAPI(title='Pulse Incident Tracker API')
+app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:5173','http://127.0.0.1:5173'], allow_methods=['*'], allow_headers=['*'])
+engine = create_engine(os.getenv('DATABASE_URL', 'sqlite:///./incidents.db'))
+requests = Counter('pulse_requests_total', 'HTTP requests', ['method', 'path', 'status'])
+Priority = Literal['CRITICAL','HIGH','MEDIUM','LOW']
+Status = Literal['OPEN','INVESTIGATING','RESOLVED']
+class IncidentCreate(BaseModel):
+    title: str = Field(min_length=1,max_length=180)
+    description: str = Field(min_length=1,max_length=4000)
+    priority: Priority = 'MEDIUM'
+    category: str = Field(min_length=1,max_length=100)
+    assignee: str = Field(default='Alex Morgan',min_length=1,max_length=100)
+class Incident(IncidentCreate):
     id: int
-    title: str
-    description: str
-    priority: str
-    status: str
-    category: str
+    status: Status
     created_at: str
+class IncidentUpdate(BaseModel):
+    status: Status
 
-MOCK_INCIDENTS = [
-    Incident(id=1, title="Production API Down", description="The main API is completely unresponsive.", priority="CRITICAL", status="INVESTIGATING", category="SERVER", created_at="2026-09-29T10:00:00Z"),
-    Incident(id=2, title="Database Connection Failure", description="Intermittent connection issues.", priority="HIGH", status="OPEN", category="DATABASE", created_at="2026-09-29T11:00:00Z"),
-    Incident(id=3, title="Login Timeout", description="Users reporting slow logins.", priority="MEDIUM", status="RESOLVED", category="APPLICATION", created_at="2026-09-28T14:30:00Z")
-]
+with engine.begin() as conn:
+    conn.execute(text('CREATE TABLE IF NOT EXISTS incidents (id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, priority TEXT NOT NULL, status TEXT NOT NULL, category TEXT NOT NULL, assignee TEXT NOT NULL, created_at TEXT NOT NULL)'))
+    if conn.execute(text('SELECT COUNT(*) FROM incidents')).scalar() == 0:
+        titles = ['Elevated API response times','Database connection pool exhausted','Deployment pipeline failing on main','Intermittent authentication timeouts','Storage utilization above 80%','SSL certificate renewal completed']
+        descriptions = ['Production response latency is above the expected threshold. Investigating upstream dependencies.','Connection saturation detected on the primary database during peak traffic.','Container build fails during dependency installation.','Users experienced login timeouts. Service has recovered.','Review retention policy and increase persistent volume capacity.','Certificates rotated successfully across production endpoints.']
+        for n,title in enumerate(titles):
+            conn.execute(text('INSERT INTO incidents VALUES (:id,:title,:description,:priority,:status,:category,:assignee,:created_at)'),dict(id=1048-n,title=title,description=descriptions[n],priority=['CRITICAL','HIGH','HIGH','MEDIUM','LOW','LOW'][n],status=['INVESTIGATING','OPEN','INVESTIGATING','RESOLVED','OPEN','RESOLVED'][n],category=['API Gateway','Database','CI/CD Pipeline','Authentication','Infrastructure','API Gateway'][n],assignee=['Alex Morgan','Sarah Chen','James Wilson'][n%3],created_at=(datetime.now(timezone.utc)-timedelta(hours=n+1)).isoformat()))
 
-@app.get("/health")
-def health_check():
-    return {"status": "healthy"}
-
-@app.get("/ready")
-def ready_check():
-    return {"status": "ready"}
-
-@app.get("/api/incidents", response_model=List[Incident])
-def get_incidents():
-    return MOCK_INCIDENTS
-
-@app.get("/api/dashboard")
-def get_dashboard_stats():
-    total = len(MOCK_INCIDENTS)
-    open_inc = sum(1 for i in MOCK_INCIDENTS if i.status == "OPEN")
-    investigating = sum(1 for i in MOCK_INCIDENTS if i.status == "INVESTIGATING")
-    resolved = sum(1 for i in MOCK_INCIDENTS if i.status == "RESOLVED")
-    return {
-        "total": total,
-        "open": open_inc,
-        "investigating": investigating,
-        "resolved": resolved
-    }
-
-@app.get("/")
-def read_root():
-    return {"message": "Welcome to Incident Tracker API"}
+@app.middleware('http')
+async def metrics(request, call_next):
+    response = await call_next(request)
+    path = '/api/incidents/{id}' if request.url.path.startswith('/api/incidents/') else request.url.path
+    requests.labels(request.method,path,response.status_code).inc()
+    return response
+@app.get('/api/incidents',response_model=list[Incident])
+def list_incidents():
+    with engine.connect() as conn:
+        return [dict(row) for row in conn.execute(text('SELECT * FROM incidents ORDER BY id DESC')).mappings()]
+@app.post('/api/incidents',response_model=Incident,status_code=201)
+def create_incident(incident: IncidentCreate):
+    data=incident.model_dump()
+    data['title']=data['title'].strip()
+    data['description']=data['description'].strip()
+    if not data['title'] or not data['description']:
+        raise HTTPException(422,'Title and description cannot be blank')
+    with engine.begin() as conn:
+        # Serialize ID allocation across database workers.
+        if engine.dialect.name == 'postgresql':
+            conn.execute(text('LOCK TABLE incidents IN EXCLUSIVE MODE'))
+        data.update(id=conn.execute(text('SELECT COALESCE(MAX(id),1040)+1 FROM incidents')).scalar(),status='OPEN',created_at=datetime.now(timezone.utc).isoformat())
+        conn.execute(text('INSERT INTO incidents VALUES (:id,:title,:description,:priority,:status,:category,:assignee,:created_at)'),data)
+    return data
+@app.patch('/api/incidents/{incident_id}',response_model=Incident)
+def update_incident(incident_id:int, change:IncidentUpdate):
+    with engine.begin() as conn:
+        result=conn.execute(text('UPDATE incidents SET status=:status WHERE id=:id'),dict(status=change.status,id=incident_id))
+        if result.rowcount == 0:
+            raise HTTPException(404,'Incident not found')
+        return dict(conn.execute(text('SELECT * FROM incidents WHERE id=:id'),dict(id=incident_id)).mappings().one())
+@app.get('/api/dashboard')
+def dashboard():
+    items=list_incidents()
+    return dict(total=len(items),open=sum(i['status']=='OPEN' for i in items),investigating=sum(i['status']=='INVESTIGATING' for i in items),resolved=sum(i['status']=='RESOLVED' for i in items))
+@app.get('/health')
+def health(): return {'status':'healthy'}
+@app.get('/ready')
+def ready():
+    with engine.connect() as conn: conn.execute(text('SELECT 1'))
+    return {'status':'ready'}
+@app.get('/metrics')
+def prometheus_metrics(): return Response(generate_latest(),media_type=CONTENT_TYPE_LATEST)
+@app.get('/')
+def root(): return {'message':'Pulse Incident Tracker API','docs':'/docs'}
