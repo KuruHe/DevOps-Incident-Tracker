@@ -21,11 +21,20 @@ spec:
         prometheus.io/port: "8000"
         prometheus.io/path: /metrics
     spec:
+      serviceAccountName: pulse-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
       initContainers:
-        # Start the app only once the database accepts connections.
+        # Start the app only once the database accepts connections. -U is needed because uid 10001
+        # has no entry in /etc/passwd and pg_isready would otherwise refuse to run.
         - name: wait-for-postgres
           image: postgres:15-alpine
-          command: ["sh", "-c", "until pg_isready -h postgres -p 5432; do sleep 2; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U pulse; do sleep 2; done"]
           resources:
             requests: { cpu: 5m, memory: 8Mi }
             limits: { memory: 32Mi }
@@ -55,6 +64,16 @@ spec:
             httpGet: { path: /health, port: 8000 }
             initialDelaySeconds: 10
             periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits: { memory: 256Mi }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 32Mi }

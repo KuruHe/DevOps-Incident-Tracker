@@ -17,6 +17,11 @@ spec:
       labels:
         app: frontend
     spec:
+      serviceAccountName: pulse-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101   # the nginx user; a numeric id lets Kubernetes verify it is not root
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: frontend
           image: pulse-frontend
@@ -31,6 +36,9 @@ spec:
             httpGet: { path: /, port: 8080 }
             initialDelaySeconds: 5
             periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
           resources:
             requests: { cpu: 25m, memory: 32Mi }
             limits: { memory: 128Mi }
