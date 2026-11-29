@@ -20,7 +20,7 @@ Requires Node.js 22+ and Python 3.11+.
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # macOS/Linux: source .venv/bin/activate
-python -m pip install -r backend/requirements.txt
+python -m pip install -r backend/requirements-dev.txt
 python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 In another terminal:

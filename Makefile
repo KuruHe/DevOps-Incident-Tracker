@@ -1,7 +1,7 @@
 .PHONY: install test build up down
 install:
 	cd frontend && npm ci
-	python -m pip install -r backend/requirements.txt
+	python -m pip install -r backend/requirements-dev.txt
 build:
 	cd frontend && npm run build
 test:
