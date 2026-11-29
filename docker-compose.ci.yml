@@ -1,0 +1,11 @@
+# Used by CI on top of docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.ci.yml up
+#
+# Same stack, but nothing is published on the host machine, so a CI run
+# never clashes with a local dev stack or with another CI run.
+# Tests reach the services over the stack's own Docker network instead.
+services:
+  backend:
+    ports: !reset []
+  frontend:
+    ports: !reset []

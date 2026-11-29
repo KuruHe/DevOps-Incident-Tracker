@@ -1,0 +1,4 @@
+# The image installs its own packages and builds its own output.
+# Copying the local ones would bring in files built for the wrong OS.
+node_modules
+dist

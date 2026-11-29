@@ -1,0 +1,9 @@
+# Direct runtime dependencies of the backend.
+# After editing this file, regenerate the pinned lock file:
+#   uv pip compile backend/requirements.in --python-version 3.11 -o backend/requirements.txt
+fastapi
+uvicorn
+sqlalchemy
+psycopg2-binary
+pydantic
+prometheus_client

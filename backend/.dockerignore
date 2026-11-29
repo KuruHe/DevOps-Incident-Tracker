@@ -1,0 +1,5 @@
+# Keep local leftovers out of the image build.
+**/__pycache__
+**/*.pyc
+*.db
+.coverage

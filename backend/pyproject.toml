@@ -1,0 +1,23 @@
+# Tool settings for the backend.
+# Run the commands from the repository root, for example:
+#   ruff check backend
+#   ruff format --check backend
+#   python -m pytest backend/tests
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+# Ruff's default rules, plus sorted imports.
+extend-select = ["I"]
+
+[tool.ruff.lint.isort]
+# Our own package, so it is grouped after third-party imports.
+known-first-party = ["backend"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The repository root, so tests can import `backend.app.main`.
+pythonpath = [".."]
+# Measure coverage of the app code and fail the run below 90%.
+addopts = "--cov=backend.app --cov-report=term-missing --cov-fail-under=90"
