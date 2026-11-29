@@ -1,13 +1,11 @@
-# Images come from GHCR. The CD workflow rewrites newTag to the new commit SHA;
-# ArgoCD then syncs the change into the cluster.
+# Blue-green: both colours exist; the Services send traffic to the live one.
+# scripts/bluegreen.sh edits the slot files and slot-selectors.yaml, CD commits that to the
+# deploy branch, and ArgoCD applies it.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
-images:
-  - name: pulse-backend
-    newName: ghcr.io/mengyokyu/pulse-backend
-    newTag: latest
-  - name: pulse-frontend
-    newName: ghcr.io/mengyokyu/pulse-frontend
-    newTag: latest
+  - blue
+  - green
+patches:
+  - path: slot-selectors.yaml

@@ -2,8 +2,9 @@ name: CD
 
 # GitOps delivery. After CI passes on main:
 #   1. build the images and push them to GHCR (the packages must be public so the cluster can pull them)
-#   2. commit the new image tag to the "deploy" branch
-# ArgoCD, running in the cluster, watches "deploy" and rolls the change out.
+#   2. put that version on the idle blue-green colour and commit it to the "deploy" branch
+# ArgoCD, running in the cluster, watches "deploy" and rolls it out to the idle colour.
+# Users keep seeing the live colour until the "Promote" workflow switches traffic.
 # Nothing here has cluster access, and main gets no extra commits.
 on:
   workflow_run:
@@ -63,7 +64,7 @@ jobs:
           cache-to: type=gha,scope=frontend,mode=max
 
   release:
-    name: Commit the new tag to the deploy branch
+    name: Release to the idle colour on the deploy branch
     needs: publish
     runs-on: ubuntu-latest
     permissions:
@@ -72,12 +73,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.publish.outputs.sha }}
-      - name: Point the prod overlay at the new images
-        run: scripts/bump-image-tag.sh "${{ needs.publish.outputs.owner }}" "${{ needs.publish.outputs.sha }}"
+      - name: Keep the current blue-green state from the deploy branch
+        run: |
+          # The live colour and the other colour's version are stored on deploy; main only has the defaults.
+          if git fetch --depth=1 origin deploy 2>/dev/null; then
+            git checkout FETCH_HEAD -- k8s/overlays/prod
+          fi
+      - name: Release the new version to the idle colour
+        run: scripts/bluegreen.sh release "${{ needs.publish.outputs.owner }}" "${{ needs.publish.outputs.sha }}"
       - name: Push to the deploy branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "deploy: ${{ needs.publish.outputs.sha }}"
-          # deploy is always the tested main commit plus this one change, so it is replaced, not extended.
+          git commit -am "deploy: ${{ needs.publish.outputs.sha }} to the idle colour"
+          # deploy is always the tested main commit plus the deployment state, so it is replaced, not extended.
           git push --force origin HEAD:refs/heads/deploy

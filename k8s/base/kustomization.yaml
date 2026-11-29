@@ -5,6 +5,5 @@ resources:
   - namespace.yaml
   - configmap.yaml
   - postgres.yaml
-  - backend.yaml
-  - frontend.yaml
+  - services.yaml
   - tunnel.yaml

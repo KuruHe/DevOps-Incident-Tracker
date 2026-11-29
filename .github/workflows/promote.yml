@@ -1,0 +1,28 @@
+name: Promote
+
+# Blue-green traffic switch. Run it after checking the idle colour (scripts/bluegreen.sh check).
+# Running it again switches back, which is the rollback: the previous colour is still running.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: deploy
+      - run: scripts/bluegreen.sh status
+      - run: scripts/bluegreen.sh promote
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "promote: $(scripts/bluegreen.sh status | head -1)"
+          git push origin HEAD:refs/heads/deploy
