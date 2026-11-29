@@ -40,15 +40,22 @@ docker compose up -d --build
 ```
 Open http://localhost:5173. The frontend's Nginx server proxies API requests to the backend. PostgreSQL uses a persistent named volume and a readiness check. Compose credentials are development defaults.
 
-## Validation
+## CI
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request. Each step is a `make` target, so the same checks run locally:
 ```sh
-cd frontend
-npm run build
-npm run lint
-# From repository root, with Python dependencies installed:
-python -m pytest backend/tests -q
+make ci PYTHON=.venv/bin/python
 ```
-API tests use an isolated temporary SQLite database. Jenkins runs frontend checks, API tests, and container builds. Docker, Jenkins, and PostgreSQL require their respective runtimes; Kubernetes, GitOps, Terraform, and Grafana deployment stacks are not included.
+
+| Target | What it does |
+|---|---|
+| `make lint` | ruff lint and format check |
+| `make test` | pytest with a 90% coverage gate |
+| `make frontend` | npm ci, type check, production build |
+| `make scan` | Trivy scan of dependencies and Dockerfiles |
+| `make images` | build both images and scan them with Trivy |
+| `make smoke` | start the stack, call the API through nginx, remove the stack |
+
+API tests use an isolated temporary SQLite database. `make scan`, `make images` and `make smoke` need Docker. Kubernetes, GitOps, Terraform, and Grafana deployment stacks are not included.
 
 ## API
 - `GET /api/incidents`
