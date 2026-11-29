@@ -11,13 +11,13 @@ labels:
     includeTemplates: true
 images:
   - name: pulse-backend
-    newName: ghcr.io/mengyokyu/pulse-backend
-    newTag: latest
+    newName: ghcr.io/kuruhe/pulse-backend
+    newTag: d7be3248b429985b5fd35e52154369e1458a1d44
   - name: pulse-frontend
-    newName: ghcr.io/mengyokyu/pulse-frontend
-    newTag: latest
+    newName: ghcr.io/kuruhe/pulse-frontend
+    newTag: d7be3248b429985b5fd35e52154369e1458a1d44
 replicas:
   - name: backend
-    count: 0
+    count: 2
   - name: frontend
-    count: 0
+    count: 2
