@@ -16,3 +16,7 @@ frontend/dist/
 *.tfstate.*
 *.tfvars
 crash.log
+
+# Sonar scan input
+coverage.xml
+.scannerwork/
