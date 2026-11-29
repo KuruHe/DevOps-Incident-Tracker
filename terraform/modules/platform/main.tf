@@ -93,3 +93,54 @@ resource "helm_release" "pulse_app" {
     }
   })]
 }
+
+# --- Monitoring: Prometheus + Grafana --------------------------------------------
+resource "helm_release" "monitoring" {
+  name             = "monitoring"
+  namespace        = "monitoring"
+  create_namespace = true
+  repository       = "https://prometheus-community.github.io/helm-charts"
+  chart            = "kube-prometheus-stack"
+  wait             = true
+  timeout          = 900
+
+  values = [file("${path.module}/../../../monitoring/kube-prometheus-stack-values.yaml")]
+}
+
+# Grafana's dashboard sidecar loads any ConfigMap labelled grafana_dashboard=1.
+resource "kubernetes_config_map" "pulse_dashboard" {
+  metadata {
+    name      = "pulse-dashboard"
+    namespace = "monitoring"
+    labels    = { grafana_dashboard = "1" }
+  }
+  data = {
+    "pulse-dashboard.json" = file("${path.module}/../../../monitoring/pulse-dashboard.json")
+  }
+  depends_on = [helm_release.monitoring]
+}
+
+# --- Logging: Fluentd -> Loki (viewed in Grafana) ---------------------------------
+resource "helm_release" "loki" {
+  name             = "loki"
+  namespace        = "logging"
+  create_namespace = true
+  repository       = "https://grafana.github.io/helm-charts"
+  chart            = "loki-stack"
+  wait             = true
+  timeout          = 600
+
+  values = [file("${path.module}/../../../logging/loki-values.yaml")]
+}
+
+resource "helm_release" "fluentd" {
+  name       = "fluentd"
+  namespace  = "logging"
+  repository = "https://fluent.github.io/helm-charts"
+  chart      = "fluentd"
+  wait       = true
+  timeout    = 600
+
+  values     = [file("${path.module}/../../../logging/fluentd-values.yaml")]
+  depends_on = [helm_release.loki]
+}

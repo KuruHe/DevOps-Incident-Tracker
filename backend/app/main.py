@@ -1,10 +1,13 @@
+import json
+import logging
 import os
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, text
 
@@ -19,6 +22,31 @@ engine = create_engine(os.getenv("DATABASE_URL", "sqlite:///./incidents.db"))
 requests = Counter(
     "pulse_requests_total", "HTTP requests", ["method", "path", "status"]
 )
+request_seconds = Histogram(
+    "pulse_request_seconds", "HTTP request duration in seconds", ["method", "path"]
+)
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line, so the log pipeline can index the fields."""
+
+    def format(self, record):
+        entry = {
+            "time": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "level": record.levelname,
+            "message": record.getMessage(),
+        }
+        entry.update(getattr(record, "fields", {}))
+        return json.dumps(entry)
+
+
+logger = logging.getLogger("pulse")
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonFormatter())
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
 Priority = Literal["CRITICAL", "HIGH", "MEDIUM", "LOW"]
 Status = Literal["OPEN", "INVESTIGATING", "RESOLVED"]
 
@@ -100,13 +128,29 @@ with engine.begin() as conn:
 
 @app.middleware("http")
 async def metrics(request, call_next):
+    started = time.perf_counter()
     response = await call_next(request)
+    elapsed = time.perf_counter() - started
     path = (
         "/api/incidents/{id}"
         if request.url.path.startswith("/api/incidents/")
         else request.url.path
     )
     requests.labels(request.method, path, response.status_code).inc()
+    request_seconds.labels(request.method, path).observe(elapsed)
+    # Probes and metric scrapes would drown out real traffic in the logs.
+    if path not in ("/health", "/ready", "/metrics"):
+        logger.info(
+            "request",
+            extra={
+                "fields": {
+                    "method": request.method,
+                    "path": path,
+                    "status": response.status_code,
+                    "duration_ms": round(elapsed * 1000, 1),
+                }
+            },
+        )
     return response
 
 
