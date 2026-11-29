@@ -1,0 +1,53 @@
+---
+# Application deployment: creates the cluster and platform with Terraform, then waits until
+# ArgoCD has deployed the app. Run docker.yml and kubernetes.yml first on a fresh machine.
+- name: Application deployment
+  hosts: pulse
+  vars:
+    terraform_dir: "{{ playbook_dir }}/../terraform"
+  environment:
+    PATH: "{{ bin_dir }}:{{ ansible_env.PATH }}"
+    KUBECONFIG: "{{ kubeconfig_path }}"
+    TF_REGISTRY_CLIENT_TIMEOUT: "120"
+  tasks:
+    - name: Check terraform is installed
+      ansible.builtin.command: terraform version
+      changed_when: false
+
+    - name: Terraform init
+      ansible.builtin.command: terraform init -input=false
+      args:
+        chdir: "{{ terraform_dir }}"
+      changed_when: false
+
+    - name: Terraform apply (cluster, ArgoCD, monitoring, logging)
+      ansible.builtin.command: >-
+        terraform apply -input=false -auto-approve
+        -var cluster_name={{ cluster_name }}
+        -var git_repo_url={{ repo_url }}
+        -var git_revision={{ repo_revision }}
+        -var app_path={{ app_path }}
+      args:
+        chdir: "{{ terraform_dir }}"
+      register: tf
+      changed_when: "'0 added, 0 changed, 0 destroyed' not in tf.stdout"
+
+    - name: Wait for ArgoCD to deploy the app
+      ansible.builtin.command: >-
+        kubectl -n argocd get app pulse
+        -o jsonpath={.status.sync.status}/{.status.health.status}
+      register: argo
+      until: argo.stdout == "Synced/Healthy"
+      retries: 40
+      delay: 15
+      changed_when: false
+
+    - name: Show where the app is reachable
+      ansible.builtin.shell: kubectl -n pulse logs deploy/tunnel | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1
+      register: url
+      changed_when: false
+      failed_when: false
+
+    - name: Result
+      ansible.builtin.debug:
+        msg: "ArgoCD: {{ argo.stdout }}. Public URL: {{ url.stdout | default('(tunnel not ready yet)') }}"
