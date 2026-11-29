@@ -1,0 +1,83 @@
+name: CD
+
+# GitOps delivery. After CI passes on main:
+#   1. build the images and push them to GHCR (the packages must be public so the cluster can pull them)
+#   2. commit the new image tag to the "deploy" branch
+# ArgoCD, running in the cluster, watches "deploy" and rolls the change out.
+# Nothing here has cluster access, and main gets no extra commits.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish images to GHCR
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    outputs:
+      sha: ${{ env.SHA }}
+      owner: ${{ steps.owner.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+      - id: owner
+        run: echo "name=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.name }}/pulse-backend:${{ env.SHA }}
+            ghcr.io/${{ steps.owner.outputs.name }}/pulse-backend:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: true
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.name }}/pulse-frontend:${{ env.SHA }}
+            ghcr.io/${{ steps.owner.outputs.name }}/pulse-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  release:
+    name: Commit the new tag to the deploy branch
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+      - name: Point the prod overlay at the new images
+        run: scripts/bump-image-tag.sh "${{ needs.publish.outputs.owner }}" "${{ needs.publish.outputs.sha }}"
+      - name: Push to the deploy branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy: ${{ needs.publish.outputs.sha }}"
+          # deploy is always the tested main commit plus this one change, so it is replaced, not extended.
+          git push --force origin HEAD:refs/heads/deploy

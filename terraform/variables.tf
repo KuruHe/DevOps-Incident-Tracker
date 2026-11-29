@@ -23,9 +23,9 @@ variable "git_repo_url" {
 }
 
 variable "git_revision" {
-  description = "Branch or tag ArgoCD tracks."
+  description = "Branch ArgoCD tracks. CD force-updates the deploy branch with the new image tag after each green build on main."
   type        = string
-  default     = "main"
+  default     = "deploy"
 }
 
 variable "app_path" {
