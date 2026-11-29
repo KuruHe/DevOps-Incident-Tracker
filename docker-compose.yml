@@ -3,7 +3,7 @@ services:
     build: ./backend
     ports: ["8000:8000"]
     environment:
-      DATABASE_URL: postgresql://user:password@postgres:5432/incident_db
+      DATABASE_URL: postgresql+psycopg2://user:password@postgres:5432/incident_db
     depends_on:
       postgres:
         condition: service_healthy
