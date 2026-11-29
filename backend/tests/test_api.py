@@ -77,3 +77,19 @@ def test_operational_endpoints():
     assert client.get("/health").json()["status"] == "healthy"
     assert client.get("/ready").json()["status"] == "ready"
     assert "pulse_requests_total" in client.get("/metrics").text
+
+
+def test_requests_are_logged_as_json_and_timed(caplog):
+    import json
+    import logging
+
+    from backend.app.main import JsonFormatter
+
+    with caplog.at_level(logging.INFO, logger="pulse"):
+        client.get("/api/dashboard")
+    record = next(r for r in caplog.records if r.getMessage() == "request")
+    entry = json.loads(JsonFormatter().format(record))
+    assert entry["level"] == "INFO"
+    assert entry["path"] == "/api/dashboard"
+    assert entry["status"] == 200
+    assert "pulse_request_seconds_count" in client.get("/metrics").text

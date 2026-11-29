@@ -1,0 +1,40 @@
+---
+# Installs Docker and lets the deploy user run it. Needs sudo: ansible-playbook docker.yml -K
+- name: Docker installation
+  hosts: pulse
+  become: true
+  tasks:
+    - name: Install Docker (Debian/Ubuntu)
+      ansible.builtin.apt:
+        name: [docker.io, docker-compose-v2]
+        state: present
+        update_cache: true
+      when: ansible_os_family == "Debian"
+
+    - name: Install Docker (Arch)
+      community.general.pacman:
+        name: [docker, docker-compose]
+        state: present
+      when: ansible_os_family == "Archlinux"
+
+    - name: Install Docker (RedHat/Fedora)
+      ansible.builtin.dnf:
+        name: [docker, docker-compose]
+        state: present
+      when: ansible_os_family == "RedHat"
+
+    - name: Start Docker now and on boot
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Let the deploy user run Docker without sudo
+      ansible.builtin.user:
+        name: "{{ deploy_user }}"
+        groups: docker
+        append: true
+
+    - name: Check Docker works
+      ansible.builtin.command: docker --version
+      changed_when: false

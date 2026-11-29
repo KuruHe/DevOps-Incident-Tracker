@@ -1,0 +1,12 @@
+# Loki only (loki-stack chart): Fluentd ships the logs, Grafana (from monitoring) shows them.
+loki:
+  enabled: true
+  persistence:
+    enabled: false
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+promtail:
+  enabled: false
+grafana:
+  enabled: false

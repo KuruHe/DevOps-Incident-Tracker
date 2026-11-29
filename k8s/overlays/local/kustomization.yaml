@@ -1,0 +1,14 @@
+# For a local kind cluster with images loaded from `docker compose build`:
+#   kind load docker-image pulse-backend:dev pulse-frontend:dev --name <cluster>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ../../app
+images:
+  - name: pulse-backend
+    newName: pulse-backend
+    newTag: dev
+  - name: pulse-frontend
+    newName: pulse-frontend
+    newTag: dev

@@ -1,0 +1,61 @@
+# Prometheus + Grafana, trimmed to fit a laptop-sized kind cluster.
+alertmanager:
+  enabled: false
+defaultRules:
+  create: false
+# kind does not expose these control-plane endpoints, so scraping them only produces noise.
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }
+
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 800Mi }
+    # Pick up the app without ServiceMonitor CRDs: scrape every pod in "pulse" that
+    # carries the prometheus.io/* annotations (set on the backend Deployment).
+    additionalScrapeConfigs:
+      - job_name: pulse-pods
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [pulse]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            regex: (.+)
+            target_label: __metrics_path__
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_label_slot]
+            target_label: slot
+
+prometheusOperator:
+  resources:
+    limits: { memory: 128Mi }
+
+grafana:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 640Mi }
+  # Dashboards are loaded from ConfigMaps labelled grafana_dashboard=1 (see monitoring/pulse-dashboard.json).
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      url: http://loki.logging:3100
+      access: proxy

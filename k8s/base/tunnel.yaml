@@ -1,0 +1,33 @@
+# Cloudflare quick tunnel: a public https://*.trycloudflare.com URL for the frontend.
+# Find it with: kubectl -n pulse logs deploy/tunnel | grep trycloudflare
+# The URL changes if this pod is recreated.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tunnel
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tunnel
+  template:
+    metadata:
+      labels:
+        app: tunnel
+    spec:
+      serviceAccountName: pulse-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:2026.11.2
+          args: ["tunnel", "--no-autoupdate", "--url", "http://frontend:80"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
