@@ -1,0 +1,9 @@
+# Non-secret settings shared by the database and the backend.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulse-config
+data:
+  POSTGRES_USER: pulse
+  POSTGRES_DB: incident_db
+  POSTGRES_HOST: postgres
