@@ -1,0 +1,90 @@
+name: CD
+
+# GitOps delivery. After CI passes on main:
+#   1. build the images and push them to GHCR (the packages must be public so the cluster can pull them)
+#   2. put that version on the idle blue-green colour and commit it to the "deploy" branch
+# ArgoCD, running in the cluster, watches "deploy" and rolls it out to the idle colour.
+# Users keep seeing the live colour until the "Promote" workflow switches traffic.
+# Nothing here has cluster access, and main gets no extra commits.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish images to GHCR
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    outputs:
+      sha: ${{ env.SHA }}
+      owner: ${{ steps.owner.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+      - id: owner
+        run: echo "name=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.name }}/pulse-backend:${{ env.SHA }}
+            ghcr.io/${{ steps.owner.outputs.name }}/pulse-backend:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: true
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.name }}/pulse-frontend:${{ env.SHA }}
+            ghcr.io/${{ steps.owner.outputs.name }}/pulse-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  release:
+    name: Release to the idle colour on the deploy branch
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+      - name: Keep the current blue-green state from the deploy branch
+        run: |
+          # The live colour and the other colour's version are stored on deploy; main only has the defaults.
+          if git fetch --depth=1 origin deploy 2>/dev/null; then
+            git checkout FETCH_HEAD -- k8s/overlays/prod
+          fi
+      - name: Release the new version to the idle colour
+        run: scripts/bluegreen.sh release "${{ needs.publish.outputs.owner }}" "${{ needs.publish.outputs.sha }}"
+      - name: Push to the deploy branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy: ${{ needs.publish.outputs.sha }} to the idle colour"
+          # deploy is always the tested main commit plus the deployment state, so it is replaced, not extended.
+          git push --force origin HEAD:refs/heads/deploy

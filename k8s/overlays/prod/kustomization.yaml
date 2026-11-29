@@ -1,0 +1,11 @@
+# Blue-green: both colours exist; the Services send traffic to the live one.
+# scripts/bluegreen.sh edits the slot files and slot-selectors.yaml, CD commits that to the
+# deploy branch, and ArgoCD applies it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - blue
+  - green
+patches:
+  - path: slot-selectors.yaml

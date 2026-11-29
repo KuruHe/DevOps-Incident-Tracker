@@ -1,0 +1,85 @@
+# Fluentd as a DaemonSet: reads every container log on the node (app, Kubernetes system pods,
+# Argo, monitoring...) and ships it to Loki.
+kind: DaemonSet
+# The loki output is a plugin, installed when the pod starts.
+plugins:
+  - fluent-plugin-grafana-loki
+# Container log files are owned by root on the node.
+securityContext:
+  runAsUser: 0
+  runAsGroup: 0
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }
+metrics:
+  serviceMonitor:
+    enabled: false
+fileConfigs:
+  01_sources.conf: |-
+    # The chart's liveness/readiness probes call this endpoint, so it must stay.
+    <source>
+      @type prometheus
+      bind 0.0.0.0
+      port 24231
+      metrics_path /metrics
+    </source>
+    <source>
+      @type tail
+      @id container_logs
+      path /var/log/containers/*.log
+      exclude_path ["/var/log/containers/fluentd*"]
+      pos_file /tmp/containers.log.pos
+      tag kubernetes.*
+      read_from_head true
+      <parse>
+        @type regexp
+        # containerd (CRI) line format
+        expression /^(?<time>[^ ]+) (?<stream>stdout|stderr) (?<logtag>[FP]) (?<log>.*)$/
+        time_format %Y-%m-%dT%H:%M:%S.%N%:z
+      </parse>
+    </source>
+  02_filters.conf: |-
+    # Namespace, pod and container come from the log file name:
+    #   <pod>_<namespace>_<container>-<container id>.log
+    <filter kubernetes.**>
+      @type record_transformer
+      enable_ruby true
+      <record>
+        pod ${tag.match(/containers\.([^_]+)_([^_]+)_(.+)-[a-f0-9]{64}\.log$/) ? $1 : "unknown"}
+        namespace ${tag.match(/containers\.([^_]+)_([^_]+)_(.+)-[a-f0-9]{64}\.log$/) ? $2 : "unknown"}
+        container ${tag.match(/containers\.([^_]+)_([^_]+)_(.+)-[a-f0-9]{64}\.log$/) ? $3 : "unknown"}
+      </record>
+    </filter>
+    # The backend logs JSON; expand it into fields. Other logs are passed through unchanged.
+    <filter kubernetes.**>
+      @type parser
+      key_name log
+      reserve_data true
+      emit_invalid_record_to_error false
+      <parse>
+        @type json
+        # Without this, Fluentd reads the app's ISO "time" field as a number (seconds) and
+        # stamps the event 1970, which Loki rejects. The container runtime's own timestamp is kept.
+        time_key _pulse_no_time_key
+      </parse>
+    </filter>
+  03_dispatch.conf: ""
+  04_outputs.conf: |-
+    <match kubernetes.**>
+      @type loki
+      url "http://loki.logging:3100"
+      extra_labels {"cluster":"pulse"}
+      <label>
+        namespace
+        pod
+        container
+        stream
+      </label>
+      line_format json
+      <buffer>
+        @type memory
+        flush_interval 5s
+        flush_at_shutdown true
+        chunk_limit_size 1m
+      </buffer>
+    </match>

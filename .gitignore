@@ -9,3 +9,14 @@ __pycache__/
 *.db
 frontend/dist/
 .preview/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+
+# Sonar scan input
+coverage.xml
+.scannerwork/

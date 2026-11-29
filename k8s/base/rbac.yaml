@@ -1,0 +1,39 @@
+# Role-based access control.
+# - pulse-app: the identity the application pods run as. It has no permissions at all, and its
+#   API token is not even mounted, so a compromised pod cannot talk to the Kubernetes API.
+# - pulse-viewer: a read-only identity for people (demo, support). It can see workloads and logs
+#   in this namespace, but cannot read Secrets or change anything.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pulse-app
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pulse-viewer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pulse-viewer
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "endpoints", "configmaps", "persistentvolumeclaims", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pulse-viewer
+subjects:
+  - kind: ServiceAccount
+    name: pulse-viewer
+roleRef:
+  kind: Role
+  name: pulse-viewer
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,14 @@
+# Settings used by every playbook. Override on the command line with -e name=value.
+deploy_user: "{{ ansible_env.USER }}"
+bin_dir: "{{ ansible_env.HOME }}/.local/bin"      # no sudo needed for the Kubernetes tools
+
+cluster_name: pulse
+kubeconfig_path: "{{ ansible_env.HOME }}/.kube/pulse-kind.yaml"
+repo_url: https://github.com/mengyokyu/DevOps-Incident-Tracker.git
+repo_revision: deploy
+app_path: k8s/overlays/prod
+
+# Tool versions. "latest" resolves the current stable release at run time.
+kubectl_version: latest
+kind_version: v0.33.0
+helm_version: v4.3.2

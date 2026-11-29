@@ -1,0 +1,41 @@
+---
+# Configuration management: puts a PATH entry and an environment file in place so the cluster
+# tools work in every new shell. Safe to run repeatedly.
+- name: Configuration management
+  hosts: pulse
+  tasks:
+    - name: Write the Pulse environment file from a template
+      ansible.builtin.template:
+        src: pulse-env.sh.j2
+        dest: "{{ ansible_env.HOME }}/.config/pulse-env.sh"
+        mode: "0644"
+      register: env_file
+
+    - name: Load it from the shell profile
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_env.HOME }}/.profile"
+        line: '[ -f "$HOME/.config/pulse-env.sh" ] && . "$HOME/.config/pulse-env.sh"'
+        create: true
+        mode: "0644"
+
+    - name: Make sure the kube config directory exists
+      ansible.builtin.file:
+        path: "{{ kubeconfig_path | dirname }}"
+        state: directory
+        mode: "0700"
+
+    - name: Raise inotify limits (Fluentd, Prometheus and kind watch many files)
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-pulse.conf
+        content: |
+          fs.inotify.max_user_watches = 524288
+          fs.inotify.max_user_instances = 512
+        mode: "0644"
+      become: true
+      notify: Reload sysctl
+
+  handlers:
+    - name: Reload sysctl
+      ansible.builtin.command: sysctl --system
+      become: true
+      changed_when: true
