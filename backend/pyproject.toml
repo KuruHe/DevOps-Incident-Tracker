@@ -11,6 +11,10 @@ target-version = "py311"
 # Ruff's default rules, plus sorted imports.
 extend-select = ["I"]
 
+[tool.ruff.lint.isort]
+# Our own package, so it is grouped after third-party imports.
+known-first-party = ["backend"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # The repository root, so tests can import `backend.app.main`.
