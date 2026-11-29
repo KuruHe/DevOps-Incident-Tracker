@@ -1,6 +1,8 @@
 services:
   backend:
     build: ./backend
+    # CI sets IMAGE_TAG to the commit ID; locally it defaults to "dev".
+    image: pulse-backend:${IMAGE_TAG:-dev}
     ports: ["8000:8000"]
     environment:
       DATABASE_URL: postgresql+psycopg2://user:password@postgres:5432/incident_db
@@ -9,8 +11,11 @@ services:
         condition: service_healthy
   frontend:
     build: ./frontend
+    image: pulse-frontend:${IMAGE_TAG:-dev}
     ports: ["5173:8080"]
-    depends_on: [backend]
+    depends_on:
+      backend:
+        condition: service_healthy
   postgres:
     image: postgres:15-alpine
     environment:
